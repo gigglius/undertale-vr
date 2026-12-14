@@ -1,0 +1,28 @@
+#!/usr/bin/env python
+# Builds the Godot extension (src/*.cpp) together with our Undertale runner (../../core/src, C).
+# godot-cpp is cloned next to this file (extension/godot-cpp) by the build workflow.
+import os
+env = SConscript("godot-cpp/SConstruct")
+CORE = os.path.abspath("../../core/src")
+env.Append(CPPPATH=["src/", CORE])
+
+# the runner: every C file of core/src except the Linux test front end
+csrc = [f for f in Glob(os.path.join(CORE, "*.c")) if "main_headless" not in os.path.basename(str(f))]
+cenv = env.Clone()
+cenv.Append(CCFLAGS=["-O2"])
+cenv.Append(CFLAGS=["-std=gnu11", "-D_GNU_SOURCE"])
+cobjs = [cenv.SharedObject(target="obj/" + env["platform"] + "/core_" + os.path.splitext(os.path.basename(str(f)))[0], source=f) for f in csrc]
+
+if env["platform"] == "android":
+    env.Append(LINKFLAGS=["-Wl,-z,max-page-size=16384"])
+if env["platform"] == "windows":
+    env.Append(LINKFLAGS=["-static-libgcc", "-static-libstdc++", "-static"])   # the PC test version: no MinGW DLLs needed
+    env.Append(LIBS=["pthread"])   # clock_gettime
+if env["platform"] in ("linux", "android"):
+    env.Append(LIBS=["m"])
+
+library = env.SharedLibrary(
+    "../bin/libundertale_host{}{}".format(env["suffix"], env["SHLIBSUFFIX"]),
+    source=Glob("src/*.cpp") + cobjs,
+)
+Default(library)

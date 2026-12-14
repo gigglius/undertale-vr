@@ -1,0 +1,13 @@
+# never commit the user's game files or anything made from them
+*.win
+*.ogg
+*.exe
+*.dll
+*.ppm
+core/ut_headless
+saves/
+project/extension/godot-cpp
+project/extension/obj/
+project/bin/*.so
+project/.godot/
+project/build/
