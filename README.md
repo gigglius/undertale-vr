@@ -18,8 +18,8 @@ room with the level editor built into the PC version.
 ## What you need
 
 - **Meta Quest 3**
-- **A Bluetooth game controller** paired with the headset: PlayStation (DualSense), Xbox or Nintendo. The Quest's own
-  controllers are not used. The game was tested with the DualSense controller.
+- **A controller:** the Quest's own controllers, or a Bluetooth game controller paired with the headset: PlayStation
+  (DualSense), Xbox or Nintendo. The game was tested with the DualSense controller.
 - **Your own copy of Undertale for Windows.** Tested with the Steam version 1.08. Other versions may not work.
 - **A Windows PC** and a USB cable for the headset, to install.
 
@@ -55,6 +55,22 @@ The installer can also copy your PC save to the headset, and back up the headset
 - **Options:** a short press opens the menu. Hold it for **5 seconds** to close the game.
 - **PS / Home button** shows or hides the windows (Settings, Save / Load).
 - **Your hands:** pinch the projector to move it, and pinch with both hands and pull apart or together to resize.
+
+### Quest controllers
+
+- **Both triggers** start the game from the projector.
+- **Left stick** moves. **A** = confirm, **B** = cancel, **Y** = menu.
+- Hold **X** for **5 seconds** to close the game.
+- **Left menu button** shows or hides the windows.
+- **Lasers:** point either controller at a window; the **trigger** clicks. The **trigger or grip** on a window's white dot
+  drags the window.
+- **Grip** the projector to move it: hold a controller over it and press the grip. Grip it with both controllers and pull
+  apart or together to resize.
+- **Double tap both grips** to open the cheats console (only when Allow Cheats is ON).
+- The projector and its blue dot show before the game starts, and during the game only when a controller comes close
+  to it.
+- While the Quest controllers run the game, **Settings > Controller** is locked on *None*: the game is drawn over the
+  controllers.
 
 ### Save / Load window
 

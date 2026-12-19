@@ -11,7 +11,7 @@ signal defaults_requested
 const SLIDERS := [
 	["volume", "Volume"], ["music", "Music"], ["sfx", "Sounds"],
 	["board", "Board size"], ["holo", "Hologram glow"],
-	["pt", "Passthrough brightness"], ["ctrl", "Controller size"], ["tilt", "Map tilt"], ["scan", "Scanlines"],
+	["pt", "Passthrough brightness"], ["tilt", "Map tilt"], ["scan", "Scanlines"],   # Release Build 2: no Controller size
 	["wall_h", "Wall height"],
 ]
 
@@ -25,9 +25,9 @@ signal console_requested
 func _init() -> void:
 	title = "Settings"
 	W = 0.66
-	H = 1.11
+	H = 1.058   # Release Build 2: the Controller size slider is gone (was 1.11 / 1708)
 	VW = 1000
-	VH = 1708
+	VH = 1628
 
 func _build_items() -> void:
 	var y := 96.0
@@ -42,9 +42,14 @@ func _build_items() -> void:
 	y += 96.0
 	add_item("console", "button", Rect2(510, y + 6, 450, 76), "Open Console", {"size": 30})
 	y += 96.0
-	var cm: String = values.get("ctrl_mode", "cutout")
-	var ctext: String = {"cutout": "PASSTHROUGH CUTOUT (your real hands and pad)",
-		"none": "NONE (nothing while holding, glowing hands apart)"}.get(cm, "PASSTHROUGH CUTOUT (your real hands and pad)")
+	var ctext: String
+	if values.get("quest_ctrl", false):
+		# Release Build 3: the Quest controllers started the game - locked on none (the game runs over the controllers)
+		ctext = "NONE (locked: Quest controllers)"
+	else:
+		var cm: String = values.get("ctrl_mode", "cutout")
+		ctext = {"cutout": "PASSTHROUGH CUTOUT (your real hands and pad)",
+			"none": "NONE (nothing while holding, glowing hands apart)"}.get(cm, "PASSTHROUGH CUTOUT (your real hands and pad)")
 	add_item("ctrl_mode", "button", Rect2(40, y + 6, 920, 76), "Controller: " + ctext, {"size": 28})
 	y += 96.0
 	add_item("sound3d", "button", Rect2(40, y + 6, 920, 76), "Sound from the projector: " + ("ON" if values.get("sound3d", true) else "OFF (flat, in your head)"), {"size": 30})
@@ -124,6 +129,8 @@ func _activate(it: Dictionary) -> void:
 		"console":
 			console_requested.emit()
 		"ctrl_mode":
+			if values.get("quest_ctrl", false):
+				return   # Release Build 3: locked while the Quest controllers run the game
 			var order := ["cutout", "none"]   # Build 17: no SNES controller ("virtual") mode
 			var i := order.find(values.get("ctrl_mode", "cutout"))
 			values["ctrl_mode"] = order[(i + 1) % order.size()]

@@ -1,5 +1,17 @@
 # Changelog
 
+## Release Build 4 (version code 59)
+- **Quest controller support:** both triggers start the game; left stick moves, A = confirm, B = cancel, Y = menu,
+  X held 5 seconds closes the game.
+- Both controllers have lasers for the windows: the trigger clicks, the trigger or grip drags a window by its white dot.
+- The left controller's menu button shows / hides the windows.
+- Grip the projector to move it: hold a controller over it and press the grip (both grips: resize). The projector and
+  its blue dot show before the game starts, and during the game only when a controller comes close to it.
+- Double tap both grips = cheats console (only with Allow Cheats ON).
+- While the Quest controllers run the game, Settings > Controller is locked on None (the game is drawn over the
+  controllers).
+- Settings: the Controller size slider is gone.
+
 ## Release (version code 56)
 - Cheats are off by default: turn on **Allow Cheats** in the Save / Load window to open the console.
 - The on-screen console keyboard has `_` instead of `-` (room names use it).

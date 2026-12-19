@@ -1,5 +1,5 @@
 UNDERTALE VR - PC VERSION (no headset)
-THIS IS THE RELEASE (Undertale VR Release) - the full history is in CHANGELOG.md in the repository.
+THIS IS RELEASE BUILD 4 (Undertale VR) - the full history is in CHANGELOG.md in the repository.
   Cheats are OFF by default: turn on "Allow Cheats" in the Save / Load window, then ` opens the console.
   Quest limits: double-click "Quest limits.bat" (next to the exe) to run it with about the Quest 3's load and a meter
   (top left) against the headset's 72 fps budget. Red = too heavy for the headset there; green is not a promise.

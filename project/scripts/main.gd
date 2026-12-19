@@ -1,10 +1,18 @@
 extends Node3D
 ## Undertale AR - main scene: passthrough AR on Meta Quest 3, Undertale (our own runner) as a table-top hologram.
-## Input: hand tracking + a Bluetooth gamepad (DualSense; the Quest's own controllers are not used).
+## Input: hand tracking, a Bluetooth gamepad (DualSense), and (Release Build 2) the Quest's own controllers.
 ##   - the app opens with only the projector: "Press both triggers to start" (L2 + R2) opens the game with an animation;
 ##     when the game closes itself (Undertale does that on purpose) or you hold Options for 5 seconds, it's back to that
 ##   - pinch the projector to move it (one hand), pinch with both hands near it and pull apart / together to resize
 ##   - PS button = show / hide the windows, touchpad = console, stick clicks = quick save / load (when unlocked)
+##   Release Build 2 - Quest controllers (quest_controllers.gd):
+##   - both triggers start the game (like L2 + R2); left stick = arrows, A = Z, B = X, Y = C, X held 5 s = close the game
+##   - each controller has a laser for the windows: trigger = click; trigger or grip on a window's white dot = drag it
+##   - left menu button = show / hide the windows; grip the projector to move it (both grips near it = resize)
+##   - double tap both grips = console (only with Allow Cheats ON)
+##   Release Build 3: while the Quest controllers are held it never counts as holding the DualSense (the projector was
+##   hidden); the projector shows before the game starts and, during the game, when a Quest controller comes near it;
+##   once they started the game, Settings "Controller" is locked on NONE (the game runs over the controllers)
 
 const SETTINGS_PATH := "user://settings.cfg"
 const PINCH_SCALE_REACH := 0.22    # both hands pinching this close to the projector = resize
@@ -13,6 +21,9 @@ const DEFAULTS := {"volume": 1.0, "music": 1.0, "sfx": 1.0, "board": 0.70, "dept
 	"lock_quick": true, "allow_cheats": false, "walls": true, "wall_h": 1.25, "pc_game_dir": ""}
 const EXIT_HOLD := 5.0             # seconds Options must be held to close the game
 const MENU_TAP_MAX := 0.6          # a shorter press of Options = the game's menu key (C)
+const GRIP_TAP_MAX := 0.35         # Release Build 2: both grips pressed and let go within this = one tap
+const GRIP_DOUBLE := 0.6           # ... two taps within this = the console
+const GRIP_GRAB_DELAY := 0.2       # a controller grip must be held this long before it grabs the projector (taps don't)
 
 var storage := Storage.new()
 var game: Game
@@ -41,6 +52,8 @@ var _grab := {}                 # moving / resizing the projector: {mode, id, of
 var _quit_after := -1           # tests: --frames=N
 var _frames := 0
 var test_input: Dictionary = {}
+var test_joypad := false              # tests: pretend a gamepad is connected
+var test_pointers: Array = []        # tests: extra pointers (like a Quest controller's laser)
 var arg_base := ""
 var arg_nothread := false
 var last_other_input := "none yet"   # Settings shows it: the last input that was NOT a gamepad button (build 1.5)
@@ -60,6 +73,18 @@ var _orb_dirty := false
 var layouts := RoomLayouts.new()     # Itamar's hand-made room layouts (level editor), UndertaleAR/layout.json
 var editor: LevelEditor              # PC test version: F2
 var arg_quest := 0.0                 # 15.1: --quest = Quest limits mode (PC), CPU factor
+var quest: QuestControllers          # Release Build 2: the Quest's own controllers
+var quest_mode := false              # the Quest controllers started the game (Settings "Controller" shows their choices)
+var _q := {}                         # the Quest controllers this frame (quest.read())
+var _q_prev := {}
+var _exit_from_quest := false        # the exit hold comes from X (no menu tap when it's short)
+var _grip_both_t := -1.0             # how long both grips have been held together (-1 = not)
+var _grip_tap_last := -10.0          # when the last both-grips tap ended
+var _grip_held := {"left": 0.0, "right": 0.0}   # seconds each grip has been held (projector grab delay)
+var _q_near := false                 # Release Build 3: a Quest controller is near the projector (it shows during the game)
+const Q_NEAR_ON := 0.30              # metres from the projector's middle: it appears (Release Build 4: 3D distance) ...
+const Q_NEAR_OFF := 0.38             # ... and hides again past this
+const Q_GRAB_REACH := 0.18           # a Quest controller's grip this close to it grabs it (a hand pinch: at the projector)
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -147,6 +172,10 @@ func _build_player() -> void:
 		camera.position = Vector3(0, 1.25, 0.55)
 		add_child(camera)
 		camera.look_at(Vector3(0, 0.85, -0.45), Vector3.UP)
+	quest = QuestControllers.new()
+	quest.name = "QuestControllers"
+	(origin if xr_active else self).add_child(quest)
+	quest.build()
 	pad = Node3D.new()   # Build 17: an empty marker at your real controller (the laser and the controller window follow it)
 	pad.name = "HeldPad"
 	(origin if xr_active else self).add_child(pad)
@@ -278,13 +307,32 @@ func _read_input() -> Dictionary:
 		s["qload"] = Input.is_key_pressed(KEY_F9)
 		s["confirm"] = s["z"]
 		s["cancel"] = s["x"]
-	for dev in Input.get_connected_joypads():
+	# Release Build 3: while the Quest controllers are held, gamepads are not read (if the Quest reports its own
+	# controllers as a gamepad too, they would press things twice; a DualSense lying around does nothing)
+	var q_held := quest != null and quest.in_use()
+	for dev in ([] if q_held else Input.get_connected_joypads()):
 		var g := Gamepad.read(dev)
 		for k in g:
 			s[k] = s.get(k, false) or g[k]
+	# Release Build 2: the Quest's own controllers - left stick = arrows, A = Z, B = X, Y = C (X held = close, main loop)
+	_q = quest.read() if quest != null else {}
+	if not _q.is_empty():
+		var st: Vector2 = _q["stick"]
+		s["up"] = s["up"] or st.y < -Gamepad.DEAD
+		s["down"] = s["down"] or st.y > Gamepad.DEAD
+		s["left"] = s["left"] or st.x < -Gamepad.DEAD
+		s["right"] = s["right"] or st.x > Gamepad.DEAD
+		s["z"] = s["z"] or _q["a"]
+		s["x"] = s["x"] or _q["b"]
+		s["c"] = s["c"] or _q["y"]
+		s["confirm"] = s["confirm"] or _q["a"]   # in the app's windows too: A = OK, B = back
+		s["cancel"] = s["cancel"] or _q["b"]
 	for k in test_input:
 		s[k] = test_input[k]
 	return s
+
+func _q_pressed(k: String) -> bool:
+	return _q.get(k, false) and not _q_prev.get(k, false)
 
 func _pressed(s: Dictionary, k: String) -> bool:
 	return s.get(k, false) and not _prev.get(k, false)
@@ -353,6 +401,8 @@ func _process(delta: float) -> void:
 			s[k] = false
 	_options_hold(s, delta)
 	_update_hands(s, delta)
+	for side in ["left", "right"]:   # how long each Quest grip has been held (a grab of the projector waits a moment)
+		_grip_held[side] = (_grip_held[side] + delta) if _q.get("lg" if side == "left" else "rg", false) else 0.0
 	var pointers := _pointers()
 	# windows first (they take R2 / the pad while selected)
 	for w in [save_win, settings_win, console_win]:
@@ -362,8 +412,9 @@ func _process(delta: float) -> void:
 	_projector_grab(pointers, delta)
 	holo.update(delta, cam_pos)
 	# extra buttons
-	if _pressed(s, "windows"):
+	if _pressed(s, "windows") or _q_pressed("menu"):   # PS button / the left Quest controller's menu button
 		_set_windows_shown(not windows_shown)
+	_grip_double(delta)
 	if _pressed(s, "console"):
 		_toggle_console()
 	if _pressed(s, "qsave") or _pressed(s, "qload"):
@@ -380,7 +431,15 @@ func _process(delta: float) -> void:
 	if both and not _both_prev and game.state == "idle" and not win_selected and not rt_used:
 		if game.open_game():
 			holo.set_game_on(true)
+			_set_quest_mode(quest != null and quest.in_use())   # the gamepad started it (unless Quest controllers are held)
 	_both_prev = both
+	# Release Build 2: both Quest triggers start the game too (not while a laser is on a window: the trigger clicks it)
+	var qboth: bool = _q.get("lt", false) and _q.get("rt", false)
+	if qboth and not (_q_prev.get("lt", false) and _q_prev.get("rt", false)) and game.state == "idle" and not win_selected \
+			and not _quest_on_window(pointers):
+		if game.open_game():
+			holo.set_game_on(true)
+			_set_quest_mode(true)
 	# the game gets the pad, unless a window is using it; while the cheats window is on, nothing at all
 	var tap := _menu_tap_t > 0.0
 	_menu_tap_t = maxf(0.0, _menu_tap_t - delta)
@@ -388,6 +447,7 @@ func _process(delta: float) -> void:
 	game.set_keys(last_game_keys)
 	_update_status(delta)
 	_prev = s
+	_q_prev = _q
 	if _quit_after >= 0 and _frames >= _quit_after:
 		_quit_after = -1
 		game.stop()
@@ -395,11 +455,12 @@ func _process(delta: float) -> void:
 
 ## Options: a short press = the game's menu key (C); held 5 seconds = close the game (a ring on the projector fills up).
 func _options_hold(s: Dictionary, delta: float) -> void:
-	var held: bool = s.get("options", false)
+	var held: bool = s.get("options", false) or _q.get("x", false)   # Release Build 2: or X on the left Quest controller
 	if held:
 		if _opt_t < 0.0:
 			_opt_t = 0.0
 			_opt_spoiled = false
+			_exit_from_quest = not s.get("options", false)   # X: a short press does nothing (C is Y)
 		else:
 			_opt_t += delta
 		if game.is_playing() and not _opt_spoiled:
@@ -410,36 +471,45 @@ func _options_hold(s: Dictionary, delta: float) -> void:
 				game.close_game()
 				_toast_msg("Game closed")
 	elif _opt_t >= 0.0:
-		if _opt_t < MENU_TAP_MAX and not _opt_spoiled and game.is_playing():
+		if _opt_t < MENU_TAP_MAX and not _opt_spoiled and game.is_playing() and not _exit_from_quest:
 			_menu_tap_t = 0.12           # long enough for the game (30 frames a second) to see it
 		_opt_t = -1.0
 		holo.set_hold(0.0, 0.0)
 
 func _update_hands(s: Dictionary, delta: float) -> void:
 	if not xr_active:
+		if quest != null and not quest.test_state.is_empty():
+			_quest_projector(quest.in_use())   # tests: pretend Quest controllers
 		return
 	hands.update(delta)
-	var has_pad := not Input.get_connected_joypads().is_empty()
+	# Release Build 3: holding the Quest controllers is never "holding the DualSense" (hands aren't tracked then, so the
+	# old rule hid the projector and opened the DualSense window whenever a gamepad was connected)
+	var q_held := quest != null and quest.in_use()
 	# holding the gamepad: the controller window (cutout mode); hands far apart (or no gamepad) = hands for the menus
-	_controller_view(has_pad, hands.apart)
+	_controller_view(_gamepad_held(), hands.apart)
 	if _pad_shown:
 		var head := camera.transform.origin
 		var xf := hands.pad_pose(head, camera.transform.basis, delta)
 		pad.transform = xf
-		var cf := float(settings.get("ctrl", 0.4)) / 0.40   # Controller size also sizes the window
+		var cf := 1.0   # Release Build 2: the Controller size slider is gone (no SNES controller model any more)
 		pad_cutout.transform = Transform3D(xf.basis.scaled(Vector3(cf, cf, cf)), xf.origin + xf.basis * Vector3(0, -0.01, 0.012))
+	_quest_projector(q_held)
 
 ## Which things show for your hands and controller. Settings "Controller" (ctrl_mode):
 ##   cutout  (default, 1.7): no models - your real hands show through all the time, your real controller through a
 ##           DualSense-sized window while you hold it
 ##   none    (1.9): nothing while you hold the gamepad, glowing hands when your hands are apart
 ## In every mode the window laser comes from where the controller is while you hold it.
-func _controller_view(has_pad: bool, apart: bool) -> void:
-	_pad_shown = has_pad and not apart
-	var mode: String = settings.get("ctrl_mode", "cutout")
+## The Controller mode in use: locked on none while the Quest controllers run the game (Release Build 3).
+func _ctrl_mode() -> String:
+	var mode: String = "none" if quest_mode else settings.get("ctrl_mode", "cutout")
 	if mode != "none":
 		mode = "cutout"   # Build 17: the "virtual" SNES controller mode is gone - a saved "virtual" setting is cutout now
-	var cut := mode == "cutout"
+	return mode
+
+func _controller_view(has_pad: bool, apart: bool) -> void:
+	_pad_shown = has_pad and not apart
+	var cut := _ctrl_mode() == "cutout"
 	if hands.cutout != cut:
 		hands.set_cutout(cut)
 	pad_cutout.visible = _pad_shown and cut
@@ -456,6 +526,8 @@ func _pointers() -> Array:
 		var rd := camera.project_ray_normal(mp)
 		out.append({"id": "mouse", "is_hand": true, "tip": ro + rd * 0.05, "ray_o": ro, "ray_d": rd,
 			"pinching": Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT), "pinch_pos": ro + rd * 5.0})
+		out.append_array(_quest_pointers())   # (tests: pretend Quest controllers)
+		out.append_array(test_pointers)
 		return out
 	var cam_pos := camera.global_position
 	# hand lasers only with your hands apart (in cutout mode the hands are "shown" while holding the controller too)
@@ -479,18 +551,46 @@ func _pointers() -> Array:
 		var front := 0.07   # the front edge of the real controller
 		out.append({"id": "pad", "is_hand": false, "tip": pad.global_position + fwd * front, "ray_o": pad.global_position,
 			"ray_d": fwd, "pinching": false, "pinch_pos": pad.global_position})
+	out.append_array(_quest_pointers())
+	out.append_array(test_pointers)
+	return out
+
+## The Quest controllers' lasers (Release Build 2). The trigger clicks ("click"); the trigger or the grip drags a window's
+## white dot ("pinching"); the grip, held a moment, grabs the projector ("grab" at the grip position, "qc" = use the
+## controllers' larger reach, Release Build 4).
+func _quest_pointers() -> Array:
+	var out: Array = []
+	if quest == null:
+		return out
+	for side in ["left", "right"]:
+		if not quest.tracked(side):
+			continue
+		var ray := quest.aim_ray(side)
+		var trig: bool = _q.get("lt" if side == "left" else "rt", false)
+		var grip: bool = _q.get("lg" if side == "left" else "rg", false)
+		var gp := quest.grip_pos(side)
+		out.append({"id": "qc_" + side, "is_hand": true, "tip": (ray["o"] as Vector3) + (ray["d"] as Vector3) * 0.03,
+			"ray_o": ray["o"], "ray_d": ray["d"], "pinching": trig or grip, "click": trig, "pinch_pos": gp,
+			"grab": grip and float(_grip_held[side]) >= GRIP_GRAB_DELAY, "grab_pos": gp, "qc": true})
 	return out
 
 ## Pinch the projector with one hand to move it; pinch with both hands near it and pull to resize the hologram.
+## Release Build 2: the Quest controllers' grips do the same ("grab" / "grab_pos" in their pointers).
 func _projector_grab(pointers: Array, _delta: float) -> void:
 	var pinching: Array = []
 	for p in pointers:
-		if p["is_hand"] and p["pinching"]:
-			pinching.append(p)
-	var on_window := save_win.any_aimed() or settings_win.any_aimed() or (console_win.visible and console_win.any_aimed())
+		if p["is_hand"] and p.get("grab", p["pinching"]):
+			pinching.append({"id": p["id"], "pinch_pos": p.get("grab_pos", p["pinch_pos"]), "qc": p.get("qc", false)})
 	if _grab.is_empty():
-		if on_window:
-			return
+		# a hand or controller whose laser is on a window doesn't grab the projector
+		var free: Array = []
+		for p in pinching:
+			# (a Quest controller's grip never clicks a window, so its laser on a window doesn't matter - Release Build 4)
+			if p["qc"] or not (save_win.is_aimed(p["id"]) or settings_win.is_aimed(p["id"]) or (console_win.visible and console_win.is_aimed(p["id"]))):
+				free.append(p)
+		if save_win.is_dragging() or settings_win.is_dragging() or console_win.is_dragging():
+			free = []
+		pinching = free
 		if pinching.size() == 2:
 			var a: Vector3 = pinching[0]["pinch_pos"]
 			var b: Vector3 = pinching[1]["pinch_pos"]
@@ -501,7 +601,7 @@ func _projector_grab(pointers: Array, _delta: float) -> void:
 			if not _prev.get("_pinch_" + str(pinching[0]["id"]), false):
 				var d0: Vector3 = (pinching[0]["pinch_pos"] as Vector3) - holo.global_position
 				_grab = {"mode": "rotate", "id": pinching[0]["id"], "offset": holo.get_yaw() - atan2(d0.x, d0.z)}
-		elif pinching.size() == 1 and holo.near_projector(pinching[0]["pinch_pos"]):
+		elif pinching.size() == 1 and _near_proj(pinching[0]):
 			if not _prev.get("_pinch_" + str(pinching[0]["id"]), false):
 				_grab = {"mode": "move", "id": pinching[0]["id"], "offset": holo.global_position - (pinching[0]["pinch_pos"] as Vector3)}
 	else:
@@ -535,9 +635,78 @@ func _projector_grab(pointers: Array, _delta: float) -> void:
 			else:
 				var d: float = (pinching[0]["pinch_pos"] as Vector3).distance_to(pinching[1]["pinch_pos"])
 				holo.set_board_width(float(_grab["w0"]) * d / float(_grab["d0"]))
+	var held_ids := {}
+	for p in pinching:
+		held_ids[p["id"]] = true
 	for p in pointers:
 		if p["is_hand"]:
-			_prev["_pinch_" + str(p["id"])] = p["pinching"]
+			_prev["_pinch_" + str(p["id"])] = held_ids.has(p["id"]) or (p.get("grab", p["pinching"]) as bool)
+
+## Release Build 2: is a Quest controller's laser on one of the windows (its trigger clicks the window, not the game)?
+func _quest_on_window(pointers: Array) -> bool:
+	for p in pointers:
+		var id: String = p["id"]
+		if id.begins_with("qc_") and (save_win.is_aimed(id) or settings_win.is_aimed(id) or (console_win.visible and console_win.is_aimed(id))):
+			return true
+	return false
+
+## The Quest controllers started the game (true) or the gamepad did (false): Settings "Controller" follows.
+func _set_quest_mode(on: bool) -> void:
+	if quest_mode != on:
+		quest_mode = on
+		_sync_settings_window()
+
+## Double tap both Quest grips (pressed together, let go quickly, twice) = the console. It opens only with Allow Cheats
+## ON (_toggle_console says so otherwise).
+var _grip_ok_start := false
+func _grip_double(delta: float) -> void:
+	var both: bool = _q.get("lg", false) and _q.get("rg", false)
+	if both:
+		if _grip_both_t < 0.0:
+			_grip_both_t = 0.0
+			_grip_ok_start = float(_grip_held["left"]) < 0.2 and float(_grip_held["right"]) < 0.2   # pressed together
+		else:
+			_grip_both_t += delta
+	elif _grip_both_t >= 0.0:
+		if _grip_ok_start and _grip_both_t < GRIP_TAP_MAX and _grab.is_empty():
+			var now := Time.get_ticks_msec() / 1000.0
+			if now - _grip_tap_last < GRIP_DOUBLE:
+				_grip_tap_last = -10.0
+				_toggle_console()
+			else:
+				_grip_tap_last = now
+		_grip_both_t = -1.0
+
+## Is a gamepad connected that you may be holding? Never while the Quest controllers are held (Release Build 3).
+func _gamepad_held() -> bool:
+	return (test_joypad or not Input.get_connected_joypads().is_empty()) and not (quest != null and quest.in_use())
+
+## A hand pinch must be right at the projector; a Quest controller's grip (held in your palm, the controller around it)
+## counts within Q_GRAB_REACH of the projector's middle (Release Build 4).
+func _near_proj(p: Dictionary) -> bool:
+	if p.get("qc", false):
+		return _q_proj_dist(p["pinch_pos"]) < Q_GRAB_REACH
+	return holo.near_projector(p["pinch_pos"])
+
+## Distance from a point to the middle of the projector (it is ~7 cm tall; the lens is at its top).
+func _q_proj_dist(p: Vector3) -> float:
+	return p.distance_to(holo.to_global(Vector3(0, 0.04, 0)))
+
+## Release Build 3 / 4: with the Quest controllers held, the projector (body AND blue lens) shows before the game starts,
+## and during the game only while a controller is near it or grabbing it - so you see what you grab, and nothing else.
+func _quest_projector(q_held: bool) -> void:
+	var near := false
+	if q_held:
+		var reach := Q_NEAR_OFF if _q_near else Q_NEAR_ON
+		for side in ["left", "right"]:
+			if quest.tracked(side) and _q_proj_dist(quest.grip_pos(side)) < reach:
+				near = true
+		near = near or not _grab.is_empty()
+	if near != _q_near:
+		_q_near = near
+		holo.set_reveal(near)
+	if q_held and holo.is_game_on():
+		holo.set_lens_visible(near)   # the blue dot too (with hands / the DualSense it stays as before)
 
 func _on_window_selected(on: bool, w: FloatWindow) -> void:
 	if not on:
@@ -756,6 +925,7 @@ func _sync_settings_window() -> void:
 	var v := {}
 	for k in settings:
 		v[k] = to_slider(k, settings[k])
+	v["quest_ctrl"] = quest_mode   # the Quest controllers started the game: Controller locked on NONE
 	settings_win.set_values(v, _labels())
 
 func _on_setting(key: String, value: Variant) -> void:

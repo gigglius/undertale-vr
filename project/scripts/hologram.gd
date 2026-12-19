@@ -428,6 +428,12 @@ func _cyl(rt: float, rb: float, h: float, m: Material) -> MeshInstance3D:
 	return mi
 
 ## The blue dot (the lens) only while your 3D hands are shown, so it doesn't sit under the character while you play.
+func is_game_on() -> bool:
+	return _game_on
+
+func set_reveal(on: bool) -> void:
+	_reveal = on
+
 func set_lens_visible(v: bool) -> void:
 	_handles_shown = v
 	rotate_dot.visible = v and not auto_face
@@ -438,6 +444,7 @@ func set_lens_visible(v: bool) -> void:
 ## Build 13.2 (Itamar): while a game runs the projector body is hidden; only the blue dot (the lens) shows, while your
 ## hands are apart. Before the game starts the whole projector shows and fades with your hands (as in Build 8).
 var _proj_goal := 1.0
+var _reveal := false   # Release Build 3: show the projector during the game too (a Quest controller is near it)
 var _proj_a := 1.0
 var _lens_goal := 1.0
 var _lens_a := 1.0
@@ -445,7 +452,7 @@ var _lens_mat: StandardMaterial3D
 var _proj_mats: Array[BaseMaterial3D] = []
 func _fade_projector(delta: float) -> void:
 	var secs := 0.25 if _game_on else 1.5
-	_proj_goal = 0.0 if _game_on else _lens_goal
+	_proj_goal = 0.0 if (_game_on and not _reveal) else _lens_goal
 	var a := move_toward(_proj_a, _proj_goal, delta / secs)
 	var la := move_toward(_lens_a, _lens_goal, delta / secs)
 	if is_equal_approx(a, _proj_a) and is_equal_approx(la, _lens_a) and not _proj_mats.is_empty():

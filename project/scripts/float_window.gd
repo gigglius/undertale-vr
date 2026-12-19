@@ -2,7 +2,8 @@ class_name FloatWindow
 extends Node3D
 ## A floating window in the Quest 3 style (as EmuQuest's options window):
 ##  - always turns toward you
-##  - drag it by the white dot under it (pinch the dot, or aim at it and pinch; it follows the end of your laser)
+##  - drag it by the white dot under it (pinch the dot, or aim at it and pinch; it follows the end of your laser;
+##    Release Build 2: a Quest controller's trigger or grip does the same, and its trigger clicks)
 ##  - select it by pinching on it with your hand, or by aiming the held pad at it and pressing R2;
 ##    R2 again (or a pinch outside it) lets go. While selected, the pad's D-pad moves the highlight,
 ##    Cross = OK, Circle = back (Build 8).
@@ -351,7 +352,8 @@ func update(delta: float, pointers: Array, s: Dictionary, cam_pos: Vector3) -> v
 		if pin and not was:
 			var other := false
 			for q in pointers:
-				if q["id"] != id and q["is_hand"] and q["pinching"]:
+				# two real hands pinching = resizing the projector, not a click (Quest controllers are never that)
+				if q["id"] != id and q["is_hand"] and q["pinching"] and not q.has("click") and not p.has("click"):
 					other = true
 			if not other:
 				_hand_pinch(p, h2)
@@ -405,6 +407,8 @@ func _hand_pinch(p: Dictionary, h: Dictionary) -> void:
 		_drag_want = _dot.global_position
 		_dot_mat.albedo_color = C_ORANGE
 		return
+	if not p.get("click", true):
+		return   # Release Build 2: a Quest controller's grip only drags the dot; clicking is its trigger
 	if not h.is_empty() and h["inside"]:
 		if not selected:
 			set_selected(true)
