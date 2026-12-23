@@ -122,7 +122,11 @@ func _ready() -> void:
 	_apply_settings()
 	_place_all()
 	if xr_active:
-		_set_passthrough(not settings.get("immersive", false))
+		if not _set_passthrough(not settings.get("immersive", false)) and settings.get("immersive", false):
+			# A headset/runtime without opaque composition must fall back safely to the original MR mode.
+			settings["immersive"] = false
+			_set_passthrough(true)
+			_apply_settings(false)
 		_center_once()
 	else:
 		_orbit_init()
