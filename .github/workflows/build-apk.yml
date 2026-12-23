@@ -3,7 +3,7 @@ name: Build Undertale AR (Quest APK + Windows installer)
 on:
   workflow_dispatch: {}
   push:
-    branches: [main, master]
+    branches: [main, master, 'vr/**']
 
 # The finished files go to a GitHub RELEASE (Releases page of the repo), not to Actions "artifacts":
 # release files do not count against the Actions artifact storage quota (EmuQuest ran into it).
