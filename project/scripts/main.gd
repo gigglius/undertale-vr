@@ -940,9 +940,12 @@ func _on_setting(key: String, value: Variant) -> void:
 	settings[key] = from_slider(key, value) if value is float else value
 	_apply_settings(false)
 	if key == "immersive" and xr_active:
-		_set_passthrough(not bool(settings["immersive"]))
-		_place_all()
-		_toast_msg("Immersive VR presentation enabled" if settings["immersive"] else "Mixed-reality tabletop restored")
+		if _set_passthrough(not bool(settings["immersive"])):
+			_place_all()
+			_toast_msg("Immersive VR presentation enabled" if settings["immersive"] else "Mixed-reality tabletop restored")
+		else:
+			settings["immersive"] = not bool(settings["immersive"])
+			_apply_settings(false)
 	for k in _labels():
 		settings_win.set_label(k, _labels()[k])
 
@@ -984,22 +987,32 @@ func _passthrough_supported() -> bool:
 	var iface := XRServer.find_interface("OpenXR")
 	return iface != null and iface.get_supported_environment_blend_modes().has(XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND)
 
-func _set_passthrough(want: bool) -> void:
-	if want and not _passthrough_supported():
-		_toast_msg("Passthrough is not available on this headset")
-		return
+func _set_passthrough(want: bool) -> bool:
 	var iface := XRServer.find_interface("OpenXR")
+	if iface == null or not iface.is_initialized():
+		_toast_msg("OpenXR is not active")
+		return false
 	if want:
+		if not _passthrough_supported():
+			_toast_msg("Passthrough is not available on this headset")
+			return false
 		get_viewport().transparent_bg = true
 		passthrough = iface.set_environment_blend_mode(XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND)
 		if not passthrough:
 			get_viewport().transparent_bg = false
 			_toast_msg("Passthrough could not start")
+			return false
 	else:
-		iface.set_environment_blend_mode(XRInterface.XR_ENV_BLEND_MODE_OPAQUE)
+		if not iface.get_supported_environment_blend_modes().has(XRInterface.XR_ENV_BLEND_MODE_OPAQUE):
+			_toast_msg("Opaque VR is not available on this headset")
+			return false
+		if not iface.set_environment_blend_mode(XRInterface.XR_ENV_BLEND_MODE_OPAQUE):
+			_toast_msg("Immersive VR could not start")
+			return false
 		get_viewport().transparent_bg = false
 		passthrough = false
 	_update_pt_dim()
+	return true
 
 ## A dark see-through sphere around your head dims your real room (Settings: passthrough brightness).
 func _build_pt_dim() -> void:
