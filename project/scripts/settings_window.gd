@@ -25,9 +25,9 @@ signal console_requested
 func _init() -> void:
 	title = "Settings"
 	W = 0.66
-	H = 1.058   # Release Build 2: the Controller size slider is gone (was 1.11 / 1708)
+	H = 1.12
 	VW = 1000
-	VH = 1628
+	VH = 1720
 
 func _build_items() -> void:
 	var y := 96.0
@@ -37,6 +37,10 @@ func _build_items() -> void:
 	add_item("layered", "button", Rect2(40, y + 6, 450, 76), "View: " + ("LAYERS" if values.get("layered", true) else "FLAT PICTURE"), {"size": 30})
 	add_item("fps", "button", Rect2(510, y + 6, 450, 76), "Frame time on screen: " + ("ON" if values.get("show_ms", false) else "OFF"), {"size": 30})
 	y += 86.0
+	if values.get("xr_active", false):
+		add_item("immersive", "button", Rect2(40, y + 6, 920, 76),
+			"Immersive VR (experimental): " + ("ON - opaque world" if values.get("immersive", false) else "OFF - passthrough"), {"size": 28})
+		y += 86.0
 	add_item("voxels", "button", Rect2(40, y + 6, 450, 76), "Figures: " + ("VOXEL BLOCKS" if values.get("voxels", true) else "FLAT SPRITES"), {"size": 30})
 	add_item("walls", "button", Rect2(510, y + 6, 450, 76), "3D walls: " + ("ON" if values.get("walls", true) else "OFF"), {"size": 30})
 	y += 96.0
@@ -110,6 +114,10 @@ func _slider_changed(it: Dictionary, t: float) -> void:
 
 func _activate(it: Dictionary) -> void:
 	match it["id"]:
+		"immersive":
+			values["immersive"] = not values.get("immersive", false)
+			changed.emit("immersive", values["immersive"])
+			rebuild()
 		"layered":
 			values["layered"] = not values.get("layered", true)
 			changed.emit("layered", values["layered"])
