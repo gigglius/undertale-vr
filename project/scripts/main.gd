@@ -18,7 +18,7 @@ const SETTINGS_PATH := "user://settings.cfg"
 const PINCH_SCALE_REACH := 0.22    # both hands pinching this close to the projector = resize
 const DEFAULTS := {"volume": 1.0, "music": 1.0, "sfx": 1.0, "board": 0.70, "depth": 0.0, "holo": 0.0, "pt": 1.0,
 	"ctrl": 0.40, "layered": true, "show_ms": false, "voxels": true, "tilt": 0.0, "autoface": true, "sound3d": true, "ctrl_mode": "cutout", "scan": 0.0,
-	"lock_quick": true, "allow_cheats": false, "walls": true, "wall_h": 1.25, "pc_game_dir": ""}
+	"lock_quick": true, "allow_cheats": false, "walls": true, "wall_h": 1.25, "immersive": false, "pc_game_dir": ""}
 const EXIT_HOLD := 5.0             # seconds Options must be held to close the game
 const MENU_TAP_MAX := 0.6          # a shorter press of Options = the game's menu key (C)
 const GRIP_TAP_MAX := 0.35         # Release Build 2: both grips pressed and let go within this = one tap
@@ -122,7 +122,7 @@ func _ready() -> void:
 	_apply_settings()
 	_place_all()
 	if xr_active:
-		_set_passthrough(true)   # it's AR: your real room is the background
+		_set_passthrough(not settings.get("immersive", false))
 		_center_once()
 	else:
 		_orbit_init()
@@ -242,8 +242,15 @@ func _place_all() -> void:
 	var fwd := -cb.z
 	fwd.y = 0.0
 	fwd = fwd.normalized() if fwd.length() > 0.1 else Vector3(0, 0, -1)
-	# the projector: in front of you at about table height (pinch it to move it onto your real table)
-	holo.global_position = cp + fwd * 0.55 + Vector3(0, -0.5, 0)
+	if xr_active and settings.get("immersive", false):
+		# Experimental immersive presentation: opaque headset background and a large, world-anchored 3D game board.
+		# The underlying Undertale runner and its room/battle state remain unchanged.
+		holo.global_position = cp + fwd * 1.35 + Vector3(0, -0.28, 0)
+		holo.set_board_width(1.2)
+	else:
+		# Mixed-reality tabletop placement (the original default).
+		holo.global_position = cp + fwd * 0.55 + Vector3(0, -0.5, 0)
+		holo.set_board_width(settings.get("board", 0.70))
 	holo.face_player(cp)
 	save_win.place_near(cp, cb, -0.62, 0.05, 0.75)
 	settings_win.place_near(cp, cb, 0.62, 0.05, 0.75)
@@ -925,17 +932,22 @@ func _sync_settings_window() -> void:
 	var v := {}
 	for k in settings:
 		v[k] = to_slider(k, settings[k])
+	v["xr_active"] = xr_active
 	v["quest_ctrl"] = quest_mode   # the Quest controllers started the game: Controller locked on NONE
 	settings_win.set_values(v, _labels())
 
 func _on_setting(key: String, value: Variant) -> void:
 	settings[key] = from_slider(key, value) if value is float else value
 	_apply_settings(false)
+	if key == "immersive" and xr_active:
+		_set_passthrough(not bool(settings["immersive"]))
+		_place_all()
+		_toast_msg("Immersive VR presentation enabled" if settings["immersive"] else "Mixed-reality tabletop restored")
 	for k in _labels():
 		settings_win.set_label(k, _labels()[k])
 
 func _apply_settings(sync_window := true) -> void:
-	holo.set_board_width(settings["board"])
+	holo.set_board_width(1.2 if xr_active and settings.get("immersive", false) else settings["board"])
 	holo.layer_gap = 0.0   # Release: the Layer depth (3D) slider is gone - the layers lie flat together
 	holo.holo = settings["holo"]
 	holo.flat_view = not settings["layered"]
